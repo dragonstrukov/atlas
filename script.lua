@@ -930,10 +930,26 @@ do
 		start = os.clock()
 	}
 	v18 = function()
-		return LocalPlayer.Character:WaitForChild("HumanoidRootPart")
+		-- BUGFIX: LocalPlayer.Character can be nil for a moment while the
+		-- character respawns; calling WaitForChild on nil threw or yielded and
+		-- froze the whole farm loop (character "just stops").
+		local char = LocalPlayer.Character
+
+		if not char then
+			char = LocalPlayer.CharacterAdded:Wait()
+		end
+
+		return char:WaitForChild("HumanoidRootPart")
 	end
 	v19 = function()
-		return LocalPlayer.Character:WaitForChild("Humanoid")
+		-- BUGFIX: same as v18 above (never yield forever on a nil Character).
+		local char = LocalPlayer.Character
+
+		if not char then
+			char = LocalPlayer.CharacterAdded:Wait()
+		end
+
+		return char:WaitForChild("Humanoid")
 	end
 	n1 = 0
 	u21 = nil
@@ -6208,8 +6224,27 @@ do
 						t7.log("Collecting rare item")
 						t4.fasttween = true
 						tween:Play()
-						tween.Completed:Wait()
-						task.wait(v783 > 200 and 0.3 or 0.1)
+
+						-- BUGFIX: if the character dies / respawns mid-tween, the tween is
+						-- destroyed and Completed never fires -> fasttween stayed true
+						-- forever and the whole autofarm froze (character "just stops").
+						-- Use a hard timeout instead of waiting on Completed forever.
+						local deadline = os.clock() + math.clamp(v783 / 200 + 2, 2, 12)
+
+						while tween.PlaybackState == Enum.PlaybackState.Playing and os.clock() < deadline do
+							if not RunService.Heartbeat:Wait() then
+								break
+							end
+
+							if t4.fasttween == nil then
+								break
+							end
+						end
+
+						if not t4.disconnect then
+							task.wait(v783 > 200 and 0.3 or 0.1)
+						end
+
 						t4.fasttween = nil
 					end
 
@@ -108203,7 +108238,21 @@ do
 						tween:Play()
 						n1 += 1
 						t16:Add(n1, function()
-							tween.Completed:Wait()
+							-- BUGFIX: hard deadline instead of tween.Completed:Wait(),
+							-- the tween can be destroyed on death/respawn and Completed
+							-- never fires -> fasttween stayed true and farming froze.
+							local deadline = os.clock() + math.clamp(v1096 / 200 + 2, 2, 12)
+
+							while tween.PlaybackState == Enum.PlaybackState.Playing and os.clock() < deadline do
+								if not RunService.Heartbeat:Wait() then
+									break
+								end
+
+								if t4.fasttween == nil then
+									break
+								end
+							end
+
 							task.wait(v1096 > 200 and 0.3 or 0.1)
 							t4.fasttween = nil
 						end)
@@ -125945,7 +125994,24 @@ do
 	end
 
 	v2501 = function()
+		-- watchdog: fasttween must never freeze the farm forever
+		local fasttweenSince
+
 		while RunService.Heartbeat:Wait() do
+			if t4.fasttween then
+				fasttweenSince = fasttweenSince or os.clock()
+
+				if os.clock() - fasttweenSince > 20 then
+					-- stuck for way too long: force-release so the farm never freezes
+					t4.fasttween = nil
+					fasttweenSince = nil
+
+					pcall(stopMovement)
+				end
+			else
+				fasttweenSince = nil
+			end
+
 			if not t4.stop and not t4.fasttween then
 				if v19().Health == 0 then
 					LocalPlayer.CharacterAdded:Wait()
@@ -126026,9 +126092,11 @@ t16:Add("antistuck", function()
 	local Position2
 
 	while task.wait(60) do
-		if not t2.autofarm.enabled or t4.stop or not (v40(LocalPlayer.SpawnPos.Value.Position, true) > 9) or v55(v18().Position) or t2.combat.killcrab and not (v40(Vector3.new(-258, 106, 483)) > 30) or t2.combat.killcommando and not (v40(Vector3.new(530, 68, 160)) > 50) or (t2.toys.windshrine or t2.combat.donatevials or t2.autoquest.windshrine) and not (v40(workspace.NPCs["Wind Shrine"].Platform.Position) > 15) or t2.toys.enabled and t10.MinigameLayer.Visible or t2.combat.commandohelp and not (v40(Vector3.new(470, 49, 165)) > 15) then
+		-- BUGFIX: while fasttween is running or the Autofarm thread is gone,
+		-- the character stands still on purpose -- do not treat that as "stuck".
+		if t4.fasttween or not t16:Get("Autofarm") or not t2.autofarm.enabled or t4.stop or not (v40(LocalPlayer.SpawnPos.Value.Position, true) > 9) or v55(v18().Position) or t2.combat.killcrab and not (v40(Vector3.new(-258, 106, 483)) > 30) or t2.combat.killcommando and not (v40(Vector3.new(530, 68, 160)) > 50) or (t2.toys.windshrine or t2.combat.donatevials or t2.autoquest.windshrine) and not (v40(workspace.NPCs["Wind Shrine"].Platform.Position) > 15) or t2.toys.enabled and t10.MinigameLayer.Visible or t2.combat.commandohelp and not (v40(Vector3.new(470, 49, 165)) > 15) then
 			Position2 = nil
-		elseif Position2 and v40(Position2) < 8 then
+		elseif Position2 and v40(Position2) < 8 and not t4.stopfasttween and not t4.fasttween then
 			t7.warn("Character is stuck, resetting")
 			v19().Health = 0
 			Position2 = nil
