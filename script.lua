@@ -5839,6 +5839,21 @@ do
 					if hit and hit.Instance.Parent.Name == "FlowerZones" then
 						return hit.Instance
 					end
+
+					-- fallback: the downward ray often misses on slopes / under trees
+					-- (Pine Tree Forest, Mountain Top, Stump). Only when the character is
+					-- clearly inside the field bounds horizontally AND roughly at the
+					-- field height -- then treat it as inside instead of "left the field".
+					for _, zone in ipairs(workspace.FlowerZones:GetChildren()) do
+						local c = zone.Position
+						local halfX = zone.Size.X / 2
+						local halfZ = zone.Size.Z / 2
+						local inside = math.abs(p142.X - c.X) <= halfX - 2 and math.abs(p142.Z - c.Z) <= halfZ - 2 and math.abs(p142.Y - c.Y) <= 12
+
+						if inside then
+							return zone
+						end
+					end
 				end
 				v282 = function(p143, p144, p145, p146, p147)
 					local Position2 = v18().Position
@@ -7901,7 +7916,35 @@ do
 						end
 					end
 					v83 = function()
-						if v55(v18().Position) ~= u49 then
+						-- Back into the field.
+						-- * a couple of studs off the border -> do nothing at all;
+						-- * slipped / fell off the edge (high walkspeed, jump, cannon) ->
+						--   walk back on foot: no tween, no teleport, no cannon;
+						-- * really far away (hive after converting, etc.) ->
+						--   normal travel method of the selected movement mode.
+						if not u49 then
+							return
+						end
+
+						local pos = v18().Position
+
+						if v55(pos) == u49 then
+							return
+						end
+
+						local center = u49.Position
+						local halfX = u49.Size.X / 2
+						local halfZ = u49.Size.Z / 2
+						local outX = math.max(math.abs(pos.X - center.X) - halfX, 0)
+						local outZ = math.max(math.abs(pos.Z - center.Z) - halfZ, 0)
+						local outside = math.sqrt(outX * outX + outZ * outZ)
+						local fellBelow = pos.Y < center.Y - 15
+						local flatCenter = Vector3.new(center.X, 0, center.Z)
+						local flatPos = Vector3.new(pos.X, 0, pos.Z)
+						local farAway = (flatPos - flatCenter).magnitude > math.max(halfX, halfZ) + 120
+
+						if farAway then
+							-- normal travel to the field (tween only in Tween mode)
 							if t4.fasttween then
 								error("return", 0)
 							else
@@ -7928,6 +7971,61 @@ do
 								t7.warn("Player field", v994 and v994.Name or "nil")
 								error("return", 0)
 							end
+
+							return
+						end
+
+						-- a couple of meters off the border while standing fine: leave as is
+						if outside <= 12 and not fellBelow then
+							return
+						end
+
+						local hum = v19()
+
+						if hum.Health <= 0 then
+							return
+						end
+
+						-- still in the air from the fall: wait for the landing first
+						if hum.FloorMaterial == Enum.Material.Air then
+							return
+						end
+
+						-- near the field: walk straight back to the closest border point
+						local marginX = math.max(halfX - 6, 1)
+						local marginZ = math.max(halfZ - 6, 1)
+						local target = Vector3.new(
+							math.clamp(pos.X, center.X - marginX, center.X + marginX),
+							center.Y,
+							math.clamp(pos.Z, center.Z - marginZ, center.Z + marginZ)
+						)
+
+						if outside <= 40 and not fellBelow then
+							v19():MoveTo(target)
+
+							local now = os.clock()
+
+							while v55(v18().Position) ~= u49 and os.clock() - now < 1.5 do
+								if not RunService.Heartbeat:Wait() then
+									break
+								end
+
+								if v19().FloorMaterial == Enum.Material.Air then
+									break
+								end
+
+								v19():MoveTo(target)
+							end
+
+							return
+						end
+
+						-- fell below the field / a bit further off: walk there with the
+						-- path walker (on foot, still no tween)
+						local ok, err = pcall(v987, target, u51)
+
+						if not ok and err ~= "return" then
+							t7.warn(err)
 						end
 					end
 					handlers.KingBeetle = function()
@@ -118243,12 +118341,13 @@ do
 						platform.Position = Vector3.new(0, 0, 0)
 
 						if v55(v18().Position) ~= u49 then
+							-- walk back into the field, no tween
 							local Position2 = v18().Position
-							local v2557 = Position + Vector3.new(0, 3, 0)
+							local v2557 = Position + Vector3.new(0, 0, 0)
 							local v2558 = math.clamp(Position2.X, v2557.X - vector3.X / 2, v2557.X + vector3.X / 2)
 							local v2559 = math.clamp(Position2.Z, v2557.Z - vector3.Z / 2, v2557.Z + vector3.Z / 2)
 
-							v82(Vector3.new(v2558, v2557.Y, v2559), u2539)
+							v19():MoveTo(Vector3.new(v2558, v2557.Y, v2559))
 						end
 
 						if t2.autofarm.autosprinkler and t26.field ~= u2539 then
@@ -119243,12 +119342,13 @@ do
 			end
 
 			if v55(v18().Position) ~= u49 then
+				-- walk back into the field, no tween
 				local Position2 = v18().Position
-				local v2691 = Position + Vector3.new(0, 3, 0)
+				local v2691 = Position + Vector3.new(0, 0, 0)
 				local v2692 = math.clamp(Position2.X, v2691.X - vector3.X / 2, v2691.X + vector3.X / 2)
 				local v2693 = math.clamp(Position2.Z, v2691.Z - vector3.Z / 2, v2691.Z + vector3.Z / 2)
 
-				v82(Vector3.new(v2692, v2691.Y, v2693), "Mountain Top Field")
+				v19():MoveTo(Vector3.new(v2692, v2691.Y, v2693))
 			end
 
 			local mondoChick = t2.combat.stingers and t2.combat.wlstingers and t2.combat.wlstingers["Mondo Chick"]
