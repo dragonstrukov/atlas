@@ -129067,24 +129067,23 @@ do
 		t2.vars.tweenspeed = 12
 	end
 
-	-- === Anti-Slide Walk Speed ===
-	-- Fixes the character gliding/sliding across the field at high Walk Speed.
-	-- 1) raises friction on the character body so the feet grip the ground,
-	-- 2) kills leftover momentum the moment you release the movement keys,
-	-- 3) snaps velocity to the new direction on sharp turns (no "drifting").
-	-- Only active in Walk mode and only while the "Anti Glide" switch is on. Tween is untouched.
+	-- === Anti-Slide Walk Speed (hard mode) ===
+	-- Full anti-glide, the character must not slide at all:
+	-- 1) max friction on every body part so the feet bite the ground,
+	-- 2) the frame the movement input is released the horizontal velocity is
+	--    zeroed, so the character stops dead instead of coasting,
+	-- 3) while moving, velocity is re-aimed along the input every single frame,
+	--    so corners are taken without any drift/arc.
+	-- Big external impulses (knockback, boosters, launch pads) are left alone.
+	-- Only active in Walk mode and only while the "Anti Glide" switch is on.
 	local walkSlideFix = function()
 		t17:Cancel("walkslidefix")
 
 		local lastChar
 		local lastFriction
-		local lastInput
-		local lastMove
 
 		t17:Add("walkslidefix", RunService.PreSimulation:Connect(function()
 			if not t2 or not t2.vars or t2.vars.movement ~= "Walk" or t2.vars.antiglide == false then
-				lastInput = nil
-
 				return
 			end
 
@@ -129101,15 +129100,13 @@ do
 				return
 			end
 
-			-- (re)apply high friction to the body (also covers morphs / respawns)
+			-- max friction on the whole body (re-applied after morphs/respawns)
 			if char ~= lastChar or not lastFriction or os.clock() - lastFriction > 1 then
 				lastChar = char
 				lastFriction = os.clock()
 
-				for _, name in ipairs({ "HumanoidRootPart", "Torso", "UpperTorso", "LowerTorso" }) do
-					local part = char:FindFirstChild(name)
-
-					if part and part:IsA("BasePart") then
+				for _, part in ipairs(char:GetDescendants()) do
+					if part:IsA("BasePart") then
 						pcall(function()
 							local density = part.CustomPhysicalProperties and part.CustomPhysicalProperties.Density or 0.7
 
@@ -129119,12 +129116,10 @@ do
 				end
 			end
 
-			-- don't touch anything while tweening, gliding, seated, dead, etc.
+			-- tweening, gliding, seated, dead, in the air etc. are not ours to touch
 			local state = hum:GetState()
 
 			if char:FindFirstChild("Glider") or hum.SeatPart or hum.FloorMaterial == Enum.Material.Air or state == Enum.HumanoidStateType.Physics or state == Enum.HumanoidStateType.Freefall or state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Swimming or state == Enum.HumanoidStateType.Climbing or state == Enum.HumanoidStateType.Seated or state == Enum.HumanoidStateType.PlatformStand or state == Enum.HumanoidStateType.Dead then
-				lastInput = nil
-
 				return
 			end
 
@@ -129132,35 +129127,24 @@ do
 			local horiz = Vector3.new(vel.X, 0, vel.Z)
 			local md = hum.MoveDirection
 			local moveH = Vector3.new(md.X, 0, md.Z)
+			-- way faster than the walkspeed = knockback / booster / pad impulse
+			local external = horiz.Magnitude > math.max(hum.WalkSpeed, 16) * 1.5 + 20
 
 			if moveH.Magnitude < 0.05 then
-				-- input released: stop the "ice rink" glide instead of waiting for physics
-				lastInput = nil
-
-				-- only if the player has just stopped walking by themselves, and not a
-				-- big external impulse (mob knockback, boosters, pads, etc.)
-				if lastMove and os.clock() - lastMove < 0.25 and horiz.Magnitude < hum.WalkSpeed * 1.5 + 20 then
-					if horiz.Magnitude > 0.3 then
-						hrp.AssemblyLinearVelocity = Vector3.new(horiz.X * 0.2, vel.Y, horiz.Z * 0.2)
-					else
-						hrp.AssemblyLinearVelocity = Vector3.new(0, vel.Y, 0)
-					end
+				-- no input: kill the leftover momentum instantly, zero glide
+				if not external and horiz.Magnitude > 0 then
+					hrp.AssemblyLinearVelocity = Vector3.new(0, vel.Y, 0)
 				end
+			else
+				-- input: velocity follows the input direction exactly, no drifting
+				moveH = moveH.Unit
 
-				return
+				local speed = math.min(horiz.Magnitude, hum.WalkSpeed)
+
+				if speed > 0.1 then
+					hrp.AssemblyLinearVelocity = Vector3.new(moveH.X * speed, vel.Y, moveH.Z * speed)
+				end
 			end
-
-			moveH = moveH.Unit
-			lastMove = os.clock()
-
-			-- sharp turn: re-aim the existing momentum instead of letting it drift
-			if lastInput and lastInput:Dot(moveH) < 0.8 and horiz.Magnitude > 1 then
-				local speed = math.min(horiz.Magnitude, math.max(hum.WalkSpeed, 16))
-
-				hrp.AssemblyLinearVelocity = Vector3.new(moveH.X * speed, vel.Y, moveH.Z * speed)
-			end
-
-			lastInput = moveH
 		end))
 	end
 
