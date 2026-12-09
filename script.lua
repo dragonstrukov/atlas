@@ -545,6 +545,10 @@ do
 			royaljelly = false,
 			glue = false
 		},
+		anims = {
+			enabled = false,
+			pack = "Mage",
+		},
 		face = {
 			balloons = false,
 			gballoons = false,
@@ -129421,6 +129425,272 @@ do
 		Size = 200
 	})
 	Settings.Toggle(true, true)
+
+	-- === Animations: R15 animation packs (Mage etc.) ===
+	-- Applies a full animation pack (idle/walk/run/jump/fall/climb/swim) to your
+	-- own character and stops the game's Animate script from overriding it.
+	-- IDs are Roblox's official animation packs (Creator Hub catalog list), so no
+	-- ownership is needed and they work in any experience.
+	local Anims = config.AddFolder("Animations", true)
+	local animPacks = {
+		Mage = { Idle = 707742142, Walk = 707897309, Run = 707861613, Jump = 707853694, Fall = 707829716, Climb = 707826056, Swim = 707876443, SwimIdle = 707894699 },
+		Ninja = { Idle = 656117400, Walk = 656121766, Run = 656118852, Jump = 656117878, Fall = 656115606, Climb = 656114359, Swim = 656119721, SwimIdle = 656121397 },
+		Zombie = { Idle = 616158929, Walk = 616168032, Run = 616163682, Jump = 616161997, Fall = 616157476, Climb = 616156119, Swim = 616165109, SwimIdle = 616166655 },
+		Robot = { Idle = 616088211, Walk = 616095330, Run = 616091570, Jump = 616090535, Fall = 616087089, Climb = 616086039, Swim = 616092998, SwimIdle = 616094091 },
+		Knight = { Idle = 657595757, Walk = 657552124, Run = 657564596, Jump = 658409194, Fall = 657600338, Climb = 658360781, Swim = 657560551, SwimIdle = 657557095 },
+		Cartoony = { Idle = 742637544, Walk = 742640026, Run = 742638842, Jump = 742637942, Fall = 742637151, Climb = 742636889, Swim = 742639220, SwimIdle = 742639812 },
+		Toy = { Idle = 782841498, Walk = 782843345, Run = 782842708, Jump = 782847020, Fall = 782846423, Climb = 782843869, Swim = 782844582, SwimIdle = 782845186 },
+		Pirate = { Idle = 750781874, Walk = 750785693, Run = 750783738, Jump = 750782230, Fall = 750780242, Climb = 750779899, Swim = 750784579, SwimIdle = 750785176 },
+		Vampire = { Idle = 1083445855, Walk = 1083473930, Run = 1083462077, Jump = 1083455352, Fall = 1083443587, Climb = 1083439238, Swim = 1083464683, SwimIdle = 1083467779 },
+		Superhero = { Idle = 616111295, Walk = 616122287, Run = 616117076, Jump = 616115533, Fall = 616108001, Climb = 616104706, Swim = 616119360, SwimIdle = 616120861 },
+		Stylish = { Idle = 616136790, Walk = 616146177, Run = 616140816, Jump = 616139451, Fall = 616134815, Climb = 616133594, Swim = 616143378, SwimIdle = 616144772 },
+		Levitation = { Idle = 616006778, Walk = 616013216, Run = 616010382, Jump = 616008936, Fall = 616005863, Climb = 616003713, Swim = 616011509, SwimIdle = 616012453 },
+		Rthro = { Idle = 2510197257, Walk = 2510202577, Run = 2510198475, Jump = 2510197830, Fall = 2510195892, Climb = 2510192778, Swim = 2510199791, SwimIdle = 2510201162 },
+		Astronaut = { Idle = 891621366, Walk = 891636393, Run = 891636393, Jump = 891627522, Fall = 891617961, Climb = 891609353, Swim = 891639666, SwimIdle = 891663592 },
+		Elder = { Idle = 845397899, Walk = 845403856, Run = 845386501, Jump = 845398858, Fall = 845396048, Climb = 845392038, Swim = 845401742, SwimIdle = 845403127 },
+		Bubbly = { Idle = 910004836, Walk = 910034870, Run = 910025107, Jump = 910016857, Fall = 910001910, Climb = 909997997, Swim = 910028158, SwimIdle = 910030921 }
+	}
+
+	local animPackNames = {
+		"Mage",
+		"Ninja",
+		"Zombie",
+		"Robot",
+		"Knight",
+		"Cartoony",
+		"Toy",
+		"Pirate",
+		"Vampire",
+		"Superhero",
+		"Stylish",
+		"Levitation",
+		"Rthro",
+		"Astronaut",
+		"Elder",
+		"Bubbly"
+	}
+
+	local animCache = {}
+	local animLast = {}
+
+	local function animGetRig()
+		local char = LocalPlayer.Character
+
+		if not char then
+			return
+		end
+
+		local hum = char:FindFirstChildOfClass("Humanoid")
+
+		if not hum then
+			return
+		end
+
+		local animator = hum:FindFirstChildOfClass("Animator")
+
+		if not animator then
+			animator = Instance.new("Animator")
+			animator.Parent = hum
+		end
+
+		return animator, hum, char
+	end
+
+	local function animGetTrack(animator, assetId)
+		local cached = animCache[assetId]
+
+		if cached then
+			return cached
+		end
+
+		local animation = Instance.new("Animation")
+
+		animation.AnimationId = "rbxassetid://" .. tostring(assetId)
+
+		local ok, track = pcall(function()
+			return animator:LoadAnimation(animation)
+		end)
+
+		animation:Destroy()
+
+		if not ok or not track then
+			return
+		end
+
+		track.Priority = Enum.AnimationPriority.Movement
+		animCache[assetId] = track
+
+		return track
+	end
+
+	local function animStopAll(exceptId)
+		for id, track in pairs(animCache) do
+			if id ~= exceptId and track.IsPlaying then
+				pcall(function()
+					track:Stop(0.12)
+				end)
+			end
+		end
+	end
+
+	local function animPlay(slot, assetId, speed)
+		if not assetId then
+			return
+		end
+
+		local animator = animGetRig()
+
+		if not animator then
+			return
+		end
+
+		local sameTrack = animCache[assetId]
+
+		if animLast[slot] == assetId and sameTrack and sameTrack.IsPlaying then
+			if speed then
+				pcall(function()
+					sameTrack:AdjustSpeed(speed)
+				end)
+			end
+
+			return
+		end
+
+		animLast[slot] = assetId
+
+		local track = animGetTrack(animator, assetId)
+
+		if not track then
+			return
+		end
+
+		animStopAll(assetId)
+
+		if not track.IsPlaying then
+			track:Play(0.12, speed or 1, 1)
+		elseif speed then
+			pcall(function()
+				track:AdjustSpeed(speed)
+			end)
+		end
+	end
+
+	local function animStopSlot(slot)
+		local assetId = animLast[slot]
+
+		if not assetId then
+			return
+		end
+
+		animLast[slot] = nil
+
+		local track = animCache[assetId]
+
+		if track and track.IsPlaying then
+			pcall(function()
+				track:Stop(0.15)
+			end)
+		end
+	end
+
+	local function animSetEnabled(on)
+		if not t2 or not t2.anims then
+			return
+		end
+
+		t2.anims.enabled = on and true or false
+
+		local _, _, char = animGetRig()
+		local animate = char and char:FindFirstChild("Animate")
+
+		if animate then
+			animate.Enabled = not on
+		end
+
+		if not on then
+			animStopAll()
+			animLast = {}
+		end
+	end
+
+	local function animApply()
+		if not t2 or not t2.anims or not t2.anims.enabled then
+			return
+		end
+
+		local ids = animPacks[t2.anims.pack]
+
+		if not ids then
+			return
+		end
+
+		local animator, hum, char = animGetRig()
+
+		if not animator or not hum or hum.Health <= 0 or hum.SeatPart or char:FindFirstChild("Glider") then
+			return
+		end
+
+		-- keep the default Animate script suppressed (it can be re-enabled by morphs)
+		local animate = char:FindFirstChild("Animate")
+
+		if animate and animate.Enabled then
+			animate.Enabled = false
+		end
+
+		local state = hum:GetState()
+		local moving = hum.MoveDirection.Magnitude > 0.05
+
+		if state == Enum.HumanoidStateType.Swimming then
+			animPlay("Swim", moving and ids.Swim or ids.SwimIdle)
+			animStopSlot("Idle")
+			animStopSlot("Walk")
+		elseif state == Enum.HumanoidStateType.Climbing then
+			animPlay("Climb", ids.Climb)
+			animStopSlot("Idle")
+			animStopSlot("Walk")
+		elseif state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Freefall then
+			animPlay("Jump", ids.Fall or ids.Jump)
+			animStopSlot("Idle")
+			animStopSlot("Walk")
+		elseif moving then
+			-- walk/run: Roblox packs have both, pick by current speed
+			local isRun = hum.WalkSpeed >= 21 or ids.Run == ids.Walk
+			local speed = isRun and 1 or math.clamp(hum.WalkSpeed / 16, 0.75, 1.5)
+
+			animPlay("Walk", isRun and ids.Run or ids.Walk, speed)
+			animStopSlot("Idle")
+			animStopSlot("Jump")
+		else
+			animPlay("Idle", ids.Idle)
+			animStopSlot("Walk")
+			animStopSlot("Jump")
+		end
+	end
+
+	animSetEnabled(t2.anims.enabled)
+	t17:Add("animpack", RunService.RenderStepped:Connect(animApply))
+
+	Anims.AddSwitch("Use Roblox Animations", function(p484)
+		animSetEnabled(p484)
+
+		if p484 then
+			animApply()
+		end
+	end, "anims", "enabled", {
+		Tooltip = "Replaces your character's animations\nwith the selected Roblox pack"
+	})
+
+	Anims.AddDropdown("Animation Pack", animPackNames, nil, function(u)
+		animLast = {}
+
+		if t2.anims.enabled then
+			animApply()
+		end
+	end, "anims", "pack", {
+		Width = 250
+	})
+
+	Anims.AddLabel("Packs are client-side and apply to your character only.\nTurn the switch off to get your own animations back.")
 end
 
 do
