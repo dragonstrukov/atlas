@@ -284,11 +284,14 @@ do
 			walkspeed = 45,
 			walkdynamic = false,
 			walkspeed2 = 1.5,
-			antiglide = true,
 			movement = "Walk",
 			tweenspeed = 6,
 			jumpshortcuts = false,
 			cannon = false
+		},
+		animation = {
+			enabled = false,
+			pack = "Mage"
 		},
 		autofarm = {
 			enabled = false,
@@ -544,10 +547,6 @@ do
 			robopass = false,
 			royaljelly = false,
 			glue = false
-		},
-		anims = {
-			enabled = false,
-			pack = "Mage",
 		},
 		face = {
 			balloons = false,
@@ -930,26 +929,10 @@ do
 		start = os.clock()
 	}
 	v18 = function()
-		-- BUGFIX: LocalPlayer.Character can be nil for a moment while the
-		-- character respawns; calling WaitForChild on nil threw or yielded and
-		-- froze the whole farm loop (character "just stops").
-		local char = LocalPlayer.Character
-
-		if not char then
-			char = LocalPlayer.CharacterAdded:Wait()
-		end
-
-		return char:WaitForChild("HumanoidRootPart")
+		return LocalPlayer.Character:WaitForChild("HumanoidRootPart")
 	end
 	v19 = function()
-		-- BUGFIX: same as v18 above (never yield forever on a nil Character).
-		local char = LocalPlayer.Character
-
-		if not char then
-			char = LocalPlayer.CharacterAdded:Wait()
-		end
-
-		return char:WaitForChild("Humanoid")
+		return LocalPlayer.Character:WaitForChild("Humanoid")
 	end
 	n1 = 0
 	u21 = nil
@@ -1472,6 +1455,16 @@ do
 				t4.gyro:Destroy()
 				t4.gyro = nil
 			end
+
+			pcall(function()
+				v136.Velocity = Vector3.new(0, 0, 0)
+			end)
+			pcall(function()
+				v136.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+			end)
+			pcall(function()
+				v136.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+			end)
 		end
 	end
 	t16 = {
@@ -5793,6 +5786,7 @@ do
 						u49 = workspace.FlowerZones[p141]
 						Position = u49.Position
 						u51 = p141
+						t4.outsideSince = nil
 
 						local X = u49.Size.X
 						local Z = u49.Size.Z
@@ -5844,6 +5838,35 @@ do
 						vector3 = Vector3.new(X - 5, nil, Z - 5)
 					end
 				end
+				clampToField = function(p142, p143)
+					if not u49 or not Position then
+						return p142
+					end
+
+					local margin = p143 or 6
+					local halfX = math.max(u49.Size.X / 2 - margin, 1)
+					local halfZ = math.max(u49.Size.Z / 2 - margin, 1)
+
+					return Vector3.new(
+						math.clamp(p142.X, Position.X - halfX, Position.X + halfX),
+						p142.Y,
+						math.clamp(p142.Z, Position.Z - halfZ, Position.Z + halfZ)
+					)
+				end
+				clampFieldTarget = function(p142)
+					if not u49 or not Position then
+						return p142
+					end
+
+					local halfX = u49.Size.X / 2
+					local halfZ = u49.Size.Z / 2
+
+					if math.abs(p142.X - Position.X) <= halfX + 15 and math.abs(p142.Z - Position.Z) <= halfZ + 15 then
+						return clampToField(p142, 6 + t2.vars.tweenspeed * 0.05)
+					end
+
+					return p142
+				end
 				v55 = function(p142)
 					local raycastParams = RaycastParams.new()
 
@@ -5856,17 +5879,8 @@ do
 						return hit.Instance
 					end
 
-					-- fallback: the downward ray often misses on slopes / under trees
-					-- (Pine Tree Forest, Mountain Top, Stump). Only when the character is
-					-- clearly inside the field bounds horizontally AND roughly at the
-					-- field height -- then treat it as inside instead of "left the field".
 					for _, zone in ipairs(workspace.FlowerZones:GetChildren()) do
-						local c = zone.Position
-						local halfX = zone.Size.X / 2
-						local halfZ = zone.Size.Z / 2
-						local inside = math.abs(p142.X - c.X) <= halfX - 2 and math.abs(p142.Z - c.Z) <= halfZ - 2 and math.abs(p142.Y - c.Y) <= 12
-
-						if inside then
+						if math.abs(p142.X - zone.Position.X) <= zone.Size.X / 2 and math.abs(p142.Z - zone.Position.Z) <= zone.Size.Z / 2 then
 							return zone
 						end
 					end
@@ -6224,27 +6238,8 @@ do
 						t7.log("Collecting rare item")
 						t4.fasttween = true
 						tween:Play()
-
-						-- BUGFIX: if the character dies / respawns mid-tween, the tween is
-						-- destroyed and Completed never fires -> fasttween stayed true
-						-- forever and the whole autofarm froze (character "just stops").
-						-- Use a hard timeout instead of waiting on Completed forever.
-						local deadline = os.clock() + math.clamp(v783 / 200 + 2, 2, 12)
-
-						while tween.PlaybackState == Enum.PlaybackState.Playing and os.clock() < deadline do
-							if not RunService.Heartbeat:Wait() then
-								break
-							end
-
-							if t4.fasttween == nil then
-								break
-							end
-						end
-
-						if not t4.disconnect then
-							task.wait(v783 > 200 and 0.3 or 0.1)
-						end
-
+						tween.Completed:Wait()
+						task.wait(v783 > 200 and 0.3 or 0.1)
 						t4.fasttween = nil
 					end
 
@@ -7609,6 +7604,12 @@ do
 					error("return", 0)
 				end
 
+				if t2.vars.movement == "Tween" and not t4.fasttween and v201 and p217 ~= 0 and v40(p215, true) > 15 then
+					v201(p215, true)
+
+					return
+				end
+
 				if p217 ~= 0 then
 					if v40(p215, true) < (p217 or 5) then
 						return
@@ -7732,6 +7733,8 @@ do
 					end
 				end
 				v201 = function(p223, p224, p225)
+					p223 = clampFieldTarget(p223)
+
 					if v19().Health == 0 then
 						error("return", 0)
 					end
@@ -7758,18 +7761,16 @@ do
 						end
 					end
 
-					if not (t2.vars.tweenspeed > 12) or _G.unlocktween == true then
-						if t2.vars.tweenspeed < 1 then
-							t2.vars.tweenspeed = 1
-						end
-					else
-						t2.vars.tweenspeed = 12
+					if t2.vars.tweenspeed < 1 then
+						t2.vars.tweenspeed = 1
+					elseif t2.vars.tweenspeed > 200 then
+						t2.vars.tweenspeed = 200
 					end
 
 					stopMovement()
 
 					local maxVelocity = t2.vars.tweenspeed * 10
-					local v980 = v40(p223) / maxVelocity
+					local v980 = v40(p223) / math.max(maxVelocity * 0.35, 10)
 					local AlignPosition = Instance.new("AlignPosition")
 
 					AlignPosition.Mode = Enum.PositionAlignmentMode.OneAttachment
@@ -7798,9 +7799,34 @@ do
 
 					local tweennoclip = t4.tweennoclip
 					local now = os.clock()
+					local lastDistance = v40(p223)
+					local stuckTime = 0
+					local startedInside = u49 and Position and math.abs(v18().Position.X - Position.X) <= u49.Size.X / 2 and math.abs(v18().Position.Z - Position.Z) <= u49.Size.Z / 2
+					local guardField = startedInside and math.abs(p223.X - Position.X) <= u49.Size.X / 2 + 15 and math.abs(p223.Z - Position.Z) <= u49.Size.Z / 2 + 15
 
-					while tweennoclip == t4.tweennoclip and os.clock() - now < v980 + 2 and os.clock() - now < 30 and v19().Health > 0 and v40(p223) > 4 do
-						RunService.Heartbeat:Wait()
+					while tweennoclip == t4.tweennoclip and os.clock() - now < v980 + 4 and os.clock() - now < 35 and v19().Health > 0 and v40(p223) > 3 do
+						local step = RunService.Heartbeat:Wait()
+						local distance = v40(p223)
+
+						if guardField and (math.abs(v18().Position.X - Position.X) > u49.Size.X / 2 + 2 or math.abs(v18().Position.Z - Position.Z) > u49.Size.Z / 2 + 2) then
+							break
+						end
+
+						if AlignPosition.Parent then
+							AlignPosition.MaxVelocity = math.clamp(t2.vars.tweenspeed, 1, 200) * 10
+						end
+
+						if distance >= lastDistance - 0.25 then
+							stuckTime += step or 0
+						else
+							stuckTime = 0
+						end
+
+						lastDistance = distance
+
+						if stuckTime > 0.8 then
+							break
+						end
 					end
 
 					if tweennoclip == t4.tweennoclip then
@@ -7809,6 +7835,8 @@ do
 				end
 
 				local function v987(p226, p227)
+					p226 = clampFieldTarget(p226)
+
 					if v19().Health == 0 then
 						error("return", 0)
 					end
@@ -7845,6 +7873,7 @@ do
 
 						local Position2 = v18().Position
 						local n29 = 0
+						local n30 = 0
 
 						if v1.Label == "Jump1" and v19().WalkSpeed > 55 then
 							task.wait(0.1)
@@ -7900,21 +7929,48 @@ do
 
 						v19():MoveTo(v1.Position)
 
+						local moveStart = os.clock()
+						local bestDistance = v40(v1.Position, true)
+
 						while v40(v1.Position, true) > 4 do
 							if not RunService.Heartbeat:Wait() then
 								break
 							end
 
+							local distance = v40(v1.Position, true)
+
+							if distance > bestDistance + 2 and bestDistance <= 8 then
+								break
+							end
+
+							if distance < bestDistance then
+								bestDistance = distance
+							end
+
 							if v40(Position2) < 0.1 then
 								n29 += RunService.Heartbeat:Wait()
 
-								if n29 > 0.1 then
-									stopMovement()
+								if n29 > 0.5 then
+									n29 = 0
+									n30 += 1
 
-									return
+									if n30 >= 3 then
+										stopMovement()
+
+										return
+									end
+
+									pcall(v39)
+									v19():MoveTo(v1.Position)
 								end
 							else
 								n29 = 0
+							end
+
+							if os.clock() - moveStart > 12 then
+								stopMovement()
+
+								return
 							end
 
 							Position2 = v18().Position
@@ -7924,7 +7980,11 @@ do
 
 				do
 					v82 = function(p228, p229, p230)
-						if v40(p228) > 10 then
+						p228 = clampFieldTarget(p228)
+
+						local arriveDistance = t2.vars.tweenspeed > 12 and 22 or (t2.vars.walkspeed > 90 and 18 or 10)
+
+						if v40(p228) > arriveDistance then
 							if t4.fasttween then
 								error("return", 0)
 							else
@@ -7943,7 +8003,9 @@ do
 								v987(p228, p229)
 							end
 
-							if v40(p228) > 10 then
+							if v40(p228) > arriveDistance then
+								stopMovement()
+
 								error("return", 0)
 							else
 								t4.stopface = nil
@@ -7951,36 +8013,23 @@ do
 						end
 					end
 					v83 = function()
-						-- Back into the field.
-						-- * a couple of studs off the border -> do nothing at all;
-						-- * slipped / fell off the edge (high walkspeed, jump, cannon) ->
-						--   walk back on foot: no tween, no teleport, no cannon;
-						-- * really far away (hive after converting, etc.) ->
-						--   normal travel method of the selected movement mode.
-						if not u49 then
+						local outside = v55(v18().Position) ~= u49
+
+						if outside then
+							t4.outsideSince = t4.outsideSince or os.clock()
+
+							local nearField = u49 and Position and v40(Position, true) <= math.max(u49.Size.X, u49.Size.Z) / 2 + 25
+
+							if nearField and os.clock() - t4.outsideSince < 5 then
+								return
+							end
+						else
+							t4.outsideSince = nil
+
 							return
 						end
 
-						local pos = v18().Position
-
-						if v55(pos) == u49 then
-							return
-						end
-
-						local center = u49.Position
-						local halfX = u49.Size.X / 2
-						local halfZ = u49.Size.Z / 2
-						local outX = math.max(math.abs(pos.X - center.X) - halfX, 0)
-						local outZ = math.max(math.abs(pos.Z - center.Z) - halfZ, 0)
-						local outside = math.sqrt(outX * outX + outZ * outZ)
-						local fellBelow = pos.Y < center.Y - 15
-						local flatCenter = Vector3.new(center.X, 0, center.Z)
-						local flatPos = Vector3.new(pos.X, 0, pos.Z)
-						local farAway = (flatPos - flatCenter).magnitude > math.max(halfX, halfZ) + 120
-
-						if farAway then
-							-- normal travel to the field (tween only in Tween mode)
-							if t4.fasttween then
+						if t4.fasttween then
 								error("return", 0)
 							else
 								t4.stopface = true
@@ -8002,66 +8051,14 @@ do
 							else
 								local v994 = v55(v18().Position)
 
-								t7.warn("Failed to move to", u51)
-								t7.warn("Player field", v994 and v994.Name or "nil")
+								if not t4.fieldWarnTime or os.clock() - t4.fieldWarnTime > 3 then
+									t4.fieldWarnTime = os.clock()
+									t7.warn("Failed to move to", u51)
+									t7.warn("Player field", v994 and v994.Name or "nil")
+								end
+
 								error("return", 0)
 							end
-
-							return
-						end
-
-						-- a couple of meters off the border while standing fine: leave as is
-						if outside <= 12 and not fellBelow then
-							return
-						end
-
-						local hum = v19()
-
-						if hum.Health <= 0 then
-							return
-						end
-
-						-- still in the air from the fall: wait for the landing first
-						if hum.FloorMaterial == Enum.Material.Air then
-							return
-						end
-
-						-- near the field: walk straight back to the closest border point
-						local marginX = math.max(halfX - 6, 1)
-						local marginZ = math.max(halfZ - 6, 1)
-						local target = Vector3.new(
-							math.clamp(pos.X, center.X - marginX, center.X + marginX),
-							center.Y,
-							math.clamp(pos.Z, center.Z - marginZ, center.Z + marginZ)
-						)
-
-						if outside <= 40 and not fellBelow then
-							v19():MoveTo(target)
-
-							local now = os.clock()
-
-							while v55(v18().Position) ~= u49 and os.clock() - now < 1.5 do
-								if not RunService.Heartbeat:Wait() then
-									break
-								end
-
-								if v19().FloorMaterial == Enum.Material.Air then
-									break
-								end
-
-								v19():MoveTo(target)
-							end
-
-							return
-						end
-
-						-- fell below the field / a bit further off: walk there with the
-						-- path walker (on foot, still no tween)
-						local ok, err = pcall(v987, target, u51)
-
-						if not ok and err ~= "return" then
-							t7.warn(err)
-						end
 					end
 					handlers.KingBeetle = function()
 						if workspace.Decorations.Misc:FindFirstChild("Blue Flower 5") then
@@ -108238,21 +108235,7 @@ do
 						tween:Play()
 						n1 += 1
 						t16:Add(n1, function()
-							-- BUGFIX: hard deadline instead of tween.Completed:Wait(),
-							-- the tween can be destroyed on death/respawn and Completed
-							-- never fires -> fasttween stayed true and farming froze.
-							local deadline = os.clock() + math.clamp(v1096 / 200 + 2, 2, 12)
-
-							while tween.PlaybackState == Enum.PlaybackState.Playing and os.clock() < deadline do
-								if not RunService.Heartbeat:Wait() then
-									break
-								end
-
-								if t4.fasttween == nil then
-									break
-								end
-							end
-
+							tween.Completed:Wait()
 							task.wait(v1096 > 200 and 0.3 or 0.1)
 							t4.fasttween = nil
 						end)
@@ -118390,13 +118373,12 @@ do
 						platform.Position = Vector3.new(0, 0, 0)
 
 						if v55(v18().Position) ~= u49 then
-							-- walk back into the field, no tween
 							local Position2 = v18().Position
-							local v2557 = Position + Vector3.new(0, 0, 0)
+							local v2557 = Position + Vector3.new(0, 3, 0)
 							local v2558 = math.clamp(Position2.X, v2557.X - vector3.X / 2, v2557.X + vector3.X / 2)
 							local v2559 = math.clamp(Position2.Z, v2557.Z - vector3.Z / 2, v2557.Z + vector3.Z / 2)
 
-							v19():MoveTo(Vector3.new(v2558, v2557.Y, v2559))
+							v82(Vector3.new(v2558, v2557.Y, v2559), u2539)
 						end
 
 						if t2.autofarm.autosprinkler and t26.field ~= u2539 then
@@ -119391,13 +119373,12 @@ do
 			end
 
 			if v55(v18().Position) ~= u49 then
-				-- walk back into the field, no tween
 				local Position2 = v18().Position
-				local v2691 = Position + Vector3.new(0, 0, 0)
+				local v2691 = Position + Vector3.new(0, 3, 0)
 				local v2692 = math.clamp(Position2.X, v2691.X - vector3.X / 2, v2691.X + vector3.X / 2)
 				local v2693 = math.clamp(Position2.Z, v2691.Z - vector3.Z / 2, v2691.Z + vector3.Z / 2)
 
-				v19():MoveTo(Vector3.new(v2692, v2691.Y, v2693))
+				v82(Vector3.new(v2692, v2691.Y, v2693), "Mountain Top Field")
 			end
 
 			local mondoChick = t2.combat.stingers and t2.combat.wlstingers and t2.combat.wlstingers["Mondo Chick"]
@@ -125994,24 +125975,7 @@ do
 	end
 
 	v2501 = function()
-		-- watchdog: fasttween must never freeze the farm forever
-		local fasttweenSince
-
 		while RunService.Heartbeat:Wait() do
-			if t4.fasttween then
-				fasttweenSince = fasttweenSince or os.clock()
-
-				if os.clock() - fasttweenSince > 20 then
-					-- stuck for way too long: force-release so the farm never freezes
-					t4.fasttween = nil
-					fasttweenSince = nil
-
-					pcall(stopMovement)
-				end
-			else
-				fasttweenSince = nil
-			end
-
 			if not t4.stop and not t4.fasttween then
 				if v19().Health == 0 then
 					LocalPlayer.CharacterAdded:Wait()
@@ -126092,11 +126056,9 @@ t16:Add("antistuck", function()
 	local Position2
 
 	while task.wait(60) do
-		-- BUGFIX: while fasttween is running or the Autofarm thread is gone,
-		-- the character stands still on purpose -- do not treat that as "stuck".
-		if t4.fasttween or not t16:Get("Autofarm") or not t2.autofarm.enabled or t4.stop or not (v40(LocalPlayer.SpawnPos.Value.Position, true) > 9) or v55(v18().Position) or t2.combat.killcrab and not (v40(Vector3.new(-258, 106, 483)) > 30) or t2.combat.killcommando and not (v40(Vector3.new(530, 68, 160)) > 50) or (t2.toys.windshrine or t2.combat.donatevials or t2.autoquest.windshrine) and not (v40(workspace.NPCs["Wind Shrine"].Platform.Position) > 15) or t2.toys.enabled and t10.MinigameLayer.Visible or t2.combat.commandohelp and not (v40(Vector3.new(470, 49, 165)) > 15) then
+		if not t2.autofarm.enabled or t4.stop or not (v40(LocalPlayer.SpawnPos.Value.Position, true) > 9) or v55(v18().Position) or t2.combat.killcrab and not (v40(Vector3.new(-258, 106, 483)) > 30) or t2.combat.killcommando and not (v40(Vector3.new(530, 68, 160)) > 50) or (t2.toys.windshrine or t2.combat.donatevials or t2.autoquest.windshrine) and not (v40(workspace.NPCs["Wind Shrine"].Platform.Position) > 15) or t2.toys.enabled and t10.MinigameLayer.Visible or t2.combat.commandohelp and not (v40(Vector3.new(470, 49, 165)) > 15) then
 			Position2 = nil
-		elseif Position2 and v40(Position2) < 8 and not t4.stopfasttween and not t4.fasttween then
+		elseif Position2 and v40(Position2) < 8 then
 			t7.warn("Character is stuck, resetting")
 			v19().Health = 0
 			Position2 = nil
@@ -126112,6 +126074,33 @@ t16:Add("antistuck", function()
 		else
 			Position2 = v18().Position
 		end
+	end
+end)
+
+t16:Add("antiglide", function()
+	local function stripGlider(container)
+		if not container then
+			return
+		end
+
+		for _, child in ipairs(container:GetChildren()) do
+			if child:IsA("Tool") and (child.Name == "Glider" or child.Name == "Parachute" or string.find(string.lower(child.Name), "glider", 1, true)) then
+				pcall(function()
+					child:Destroy()
+				end)
+			end
+		end
+	end
+
+	while task.wait(0.3) do
+		local character = LocalPlayer.Character
+
+		if character then
+			stripGlider(character)
+		end
+
+		stripGlider(LocalPlayer:FindFirstChild("Backpack"))
+		stripGlider(LocalPlayer:FindFirstChild("StarterGear"))
 	end
 end)
 
@@ -129147,9 +129136,271 @@ do
 end
 
 do
+	local animationPacks = {
+		Astronaut = {
+			Run = 891636393, Walk = 891636393, Jump = 891627522,
+			Idle = { 891621366, 891633237, 1047759695 }, Fall = 891617961,
+			Swim = 891639666, SwimIdle = 891663592, Climb = 891609353
+		},
+		Bubbly = {
+			Run = 910025107, Walk = 910034870, Jump = 910016857,
+			Idle = { 910004836, 910009958, 1018536639 }, Fall = 910001910,
+			Swim = 910028158, SwimIdle = 910030921, Climb = 909997997
+		},
+		Cartoony = {
+			Run = 742638842, Walk = 742640026, Jump = 742637942,
+			Idle = { 742637544, 742638445, 885477856 }, Fall = 742637151,
+			Swim = 742639220, SwimIdle = 742639812, Climb = 742636889
+		},
+		Elder = {
+			Run = 845386501, Walk = 845403856, Jump = 845398858,
+			Idle = { 845397899, 845400520, 901160519 }, Fall = 845396048,
+			Swim = 845401742, SwimIdle = 845403127, Climb = 845392038
+		},
+		Knight = {
+			Run = 657564596, Walk = 657552124, Jump = 658409194,
+			Idle = { 657595757, 657568135, 885499184 }, Fall = 657600338,
+			Swim = 657560551, SwimIdle = 657557095, Climb = 658360781
+		},
+		Levitation = {
+			Run = 616010382, Walk = 616013216, Jump = 616008936,
+			Idle = { 616006778, 616008087, 886862142 }, Fall = 616005863,
+			Swim = 616011509, SwimIdle = 616012453, Climb = 616003713
+		},
+		Mage = {
+			Run = 707861613, Walk = 707897309, Jump = 707853694,
+			Idle = { 707742142, 707855907, 885508740 }, Fall = 707829716,
+			Swim = 707876443, SwimIdle = 707894699, Climb = 707826056
+		},
+		Ninja = {
+			Run = 656118852, Walk = 656121766, Jump = 656117878,
+			Idle = { 656117400, 656118341, 886742569 }, Fall = 656115606,
+			Swim = 656119721, SwimIdle = 656121397, Climb = 656114359
+		},
+		Pirate = {
+			Run = 750783738, Walk = 750785693, Jump = 750782230,
+			Idle = { 750781874, 750782770, 885515365 }, Fall = 750780242,
+			Swim = 750784579, SwimIdle = 750785176, Climb = 750779899
+		},
+		Robot = {
+			Run = 616091570, Walk = 616095330, Jump = 616090535,
+			Idle = { 616088211, 616089559, 885531463 }, Fall = 616087089,
+			Swim = 616092998, SwimIdle = 616094091, Climb = 616086039
+		},
+		Rthro = {
+			Run = 2510198475, Walk = 2510202577, Jump = 2510197830,
+			Idle = { 2510197257, 2510196951, 3711062489 }, Fall = 2510195892,
+			Swim = 2510199791, SwimIdle = 2510201162, Climb = 2510192778
+		},
+		Stylish = {
+			Run = 616140816, Walk = 616146177, Jump = 616139451,
+			Idle = { 616136790, 616138447, 886888594 }, Fall = 616134815,
+			Swim = 616143378, SwimIdle = 616144772, Climb = 616133594
+		},
+		Superhero = {
+			Run = 616117076, Walk = 616122287, Jump = 616115533,
+			Idle = { 616111295, 616113536, 885535855 }, Fall = 616108001,
+			Swim = 616119360, SwimIdle = 616120861, Climb = 616104706
+		},
+		Toy = {
+			Run = 782842708, Walk = 782843345, Jump = 782847020,
+			Idle = { 782841498, 782845736, 980952228 }, Fall = 782846423,
+			Swim = 782844582, SwimIdle = 782845186, Climb = 782843869
+		},
+		Vampire = {
+			Run = 1083462077, Walk = 1083473930, Jump = 1083455352,
+			Idle = { 1083445855, 1083450166, 1088037547 }, Fall = 1083443587,
+			Swim = 1083464683, SwimIdle = 1083467779, Climb = 1083439238
+		},
+		Werewolf = {
+			Run = 1083216690, Walk = 1083178339, Jump = 1083218792,
+			Idle = { 1083195517, 1083214717, 1099492820 }, Fall = 1083189019,
+			Swim = 1083222527, SwimIdle = 1083225406, Climb = 1083182000
+		},
+		Zombie = {
+			Run = 616163682, Walk = 616168032, Jump = 616161997,
+			Idle = { 616158929, 616160636, 885545458 }, Fall = 616157476,
+			Swim = 616165109, SwimIdle = 616166655, Climb = 616156119
+		}
+	}
+
+	local animationNames = {
+		"Default", "Astronaut", "Bubbly", "Cartoony", "Elder", "Knight",
+		"Levitation", "Mage", "Ninja", "Pirate", "Robot", "Rthro",
+		"Stylish", "Superhero", "Toy", "Vampire", "Werewolf", "Zombie"
+	}
+
+	animationPackNames = animationNames
+
+	local animationParts = {
+		{ "run", "RunAnim" },
+		{ "walk", "WalkAnim" },
+		{ "jump", "JumpAnim" },
+		{ "idle", "Animation1" },
+		{ "idle", "Animation2" },
+		{ "idle", "Animation3" },
+		{ "fall", "FallAnim" },
+		{ "swim", "Swim" },
+		{ "swimidle", "SwimIdle" },
+		{ "climb", "ClimbAnim" }
+	}
+
+	local originalAnimationIds = {}
+	local lastAppliedCharacter = nil
+
+	local function findAnimation(animate, parts)
+		local object = animate
+
+		for _, part in ipairs(parts) do
+			object = object and object:FindFirstChild(part)
+		end
+
+		if object and object:IsA("Animation") then
+			return object
+		end
+	end
+
+	local function cacheOriginalAnimationIds(animate)
+		if next(originalAnimationIds) ~= nil then
+			return
+		end
+
+		for _, parts in ipairs(animationParts) do
+			local animation = findAnimation(animate, parts)
+
+			if animation then
+				originalAnimationIds[table.concat(parts, ".")] = animation.AnimationId
+			end
+		end
+	end
+
+	local function getPackId(data, key)
+		if not data then
+			return nil
+		end
+
+		if key == "run.RunAnim" then
+			return data.Run
+		elseif key == "walk.WalkAnim" then
+			return data.Walk
+		elseif key == "jump.JumpAnim" then
+			return data.Jump
+		elseif key == "idle.Animation1" then
+			return data.Idle[1]
+		elseif key == "idle.Animation2" then
+			return data.Idle[2]
+		elseif key == "idle.Animation3" then
+			return data.Idle[3]
+		elseif key == "fall.FallAnim" then
+			return data.Fall
+		elseif key == "swim.Swim" then
+			return data.Swim
+		elseif key == "swimidle.SwimIdle" then
+			return data.SwimIdle
+		elseif key == "climb.ClimbAnim" then
+			return data.Climb
+		end
+	end
+
+	local function applyClientAnimation(name)
+		local character = LocalPlayer.Character
+
+		if not character then
+			return
+		end
+
+		local humanoid = character:FindFirstChild("Humanoid")
+		local animate = character:FindFirstChild("Animate") or character:WaitForChild("Animate", 5)
+
+		if not humanoid or not animate then
+			return
+		end
+
+		cacheOriginalAnimationIds(animate)
+
+		pcall(function()
+			for _, track in ipairs(humanoid:GetPlayingAnimationTracks()) do
+				track:Stop(0)
+			end
+		end)
+
+		local data = animationPacks[name]
+
+		for _, parts in ipairs(animationParts) do
+			local animation = findAnimation(animate, parts)
+
+			if animation then
+				local key = table.concat(parts, ".")
+				local id = getPackId(data, key)
+
+				animation.AnimationId = id and ("rbxassetid://" .. id) or (originalAnimationIds[key] or "")
+			end
+		end
+
+		pcall(function()
+			animate.Disabled = true
+		end)
+		task.wait()
+		pcall(function()
+			animate.Disabled = false
+		end)
+
+		lastAppliedCharacter = character
+	end
+
+	setAnimationPack = function(name)
+		t2.animation.pack = name
+
+		if t2.animation.enabled then
+			applyClientAnimation(name)
+		end
+
+		v38()
+	end
+
+	restoreClientAnimations = function()
+		if lastAppliedCharacter then
+			applyClientAnimation("Default")
+		end
+
+		lastAppliedCharacter = nil
+	end
+
+	t17:Add("animation", LocalPlayer.CharacterAdded:Connect(function(character)
+		lastAppliedCharacter = nil
+
+		if t2.animation.enabled then
+			character:WaitForChild("Animate", 10)
+			task.wait(0.1)
+			applyClientAnimation(t2.animation.pack)
+		end
+	end))
+
+	t16:Add("animation", function()
+		while task.wait(0.5) do
+			if not t2.animation.enabled then
+				if lastAppliedCharacter then
+					restoreClientAnimations()
+				end
+
+				continue
+			end
+
+			local character = LocalPlayer.Character
+
+			if character and character ~= lastAppliedCharacter then
+				character:WaitForChild("Animate", 10)
+				applyClientAnimation(t2.animation.pack)
+			end
+		end
+	end)
+end
+
+do
 	local config = t20.config
 	local Movement = config.AddFolder("Movement")
 	local Settings = config.AddFolder("Settings", true)
+	local Animation = config.AddFolder("Animation", true)
 	local v3896
 	local v3897
 	local v3898
@@ -129227,97 +129478,38 @@ do
 	local v3906
 	local v3907
 
-	if t2.vars.walkspeed > 90 then
-		t2.vars.walkspeed = 90
+	if t2.vars.walkspeed > 200 then
+		t2.vars.walkspeed = 200
 	end
 
-	if t2.vars.tweenspeed > 12 and _G.unlocktween ~= true then
-		t2.vars.tweenspeed = 12
+	if t2.vars.tweenspeed > 200 then
+		t2.vars.tweenspeed = 200
 	end
 
-	-- === Anti-Slide Walk Speed (hard mode) ===
-	-- Full anti-glide, the character must not slide at all:
-	-- 1) max friction on every body part so the feet bite the ground,
-	-- 2) the frame the movement input is released the horizontal velocity is
-	--    zeroed, so the character stops dead instead of coasting,
-	-- 3) while moving, velocity is re-aimed along the input every single frame,
-	--    so corners are taken without any drift/arc.
-	-- Big external impulses (knockback, boosters, launch pads) are left alone.
-	-- Only active in Walk mode and only while the "Anti Glide" switch is on.
-	local walkSlideFix = function()
-		t17:Cancel("walkslidefix")
+	local function applyWalkSpeed()
+		if not t2.vars.walkspeedenabled then
+			return
+		end
 
-		local lastChar
-		local lastFriction
+		local humanoid = v19()
 
-		t17:Add("walkslidefix", RunService.PreSimulation:Connect(function()
-			if not t2 or not t2.vars or t2.vars.movement ~= "Walk" or t2.vars.antiglide == false then
-				return
-			end
+		if t2.vars.walkdynamic then
+			local ok, cache = pcall(function()
+				return t9:Cache({ "ModifierCaches", "Value" })
+			end)
+			local base = ok and cache and cache.PlayerMovespeed and cache.PlayerMovespeed._
+			local speed = base and math.min(base * t2.vars.walkspeed2, t2.vars.walkspeed) or t2.vars.walkspeed
 
-			local char = LocalPlayer.Character
-
-			if not char then
-				return
-			end
-
-			local hum = char:FindFirstChildOfClass("Humanoid")
-			local hrp = char:FindFirstChild("HumanoidRootPart")
-
-			if not hum or not hrp or hum.Health <= 0 then
-				return
-			end
-
-			-- max friction on the whole body (re-applied after morphs/respawns)
-			if char ~= lastChar or not lastFriction or os.clock() - lastFriction > 1 then
-				lastChar = char
-				lastFriction = os.clock()
-
-				for _, part in ipairs(char:GetDescendants()) do
-					if part:IsA("BasePart") then
-						pcall(function()
-							local density = part.CustomPhysicalProperties and part.CustomPhysicalProperties.Density or 0.7
-
-							part.CustomPhysicalProperties = PhysicalProperties.new(density, 2, 0, 100, 0)
-						end)
-					end
-				end
-			end
-
-			-- tweening, gliding, seated, dead, in the air etc. are not ours to touch
-			local state = hum:GetState()
-
-			if char:FindFirstChild("Glider") or hum.SeatPart or hum.FloorMaterial == Enum.Material.Air or state == Enum.HumanoidStateType.Physics or state == Enum.HumanoidStateType.Freefall or state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Swimming or state == Enum.HumanoidStateType.Climbing or state == Enum.HumanoidStateType.Seated or state == Enum.HumanoidStateType.PlatformStand or state == Enum.HumanoidStateType.Dead then
-				return
-			end
-
-			local vel = hrp.AssemblyLinearVelocity
-			local horiz = Vector3.new(vel.X, 0, vel.Z)
-			local md = hum.MoveDirection
-			local moveH = Vector3.new(md.X, 0, md.Z)
-			-- way faster than the walkspeed = knockback / booster / pad impulse
-			local external = horiz.Magnitude > math.max(hum.WalkSpeed, 16) * 1.5 + 20
-
-			if moveH.Magnitude < 0.05 then
-				-- no input: kill the leftover momentum instantly, zero glide
-				if not external and horiz.Magnitude > 0 then
-					hrp.AssemblyLinearVelocity = Vector3.new(0, vel.Y, 0)
-				end
-			else
-				-- input: velocity follows the input direction exactly, no drifting
-				moveH = moveH.Unit
-
-				local speed = math.min(horiz.Magnitude, hum.WalkSpeed)
-
-				if speed > 0.1 then
-					hrp.AssemblyLinearVelocity = Vector3.new(moveH.X * speed, vel.Y, moveH.Z * speed)
-				end
-			end
-		end))
+			humanoid.WalkSpeed = speed
+		else
+			humanoid.WalkSpeed = t2.vars.walkspeed
+		end
 	end
 
 	Movement.AddSwitch("Enable Walk Speed", function(p466)
 		if p466 then
+			applyWalkSpeed()
+
 			t16:Add("walkspeed", function()
 				while task.wait(0.1) do
 					if t2.vars.walkdynamic or not (v19().WalkSpeed < t2.vars.walkspeed) then
@@ -129344,28 +129536,10 @@ do
 					end
 				end
 			end)
-
-			if walkSlideFix and t2.vars.antiglide ~= false then
-				walkSlideFix()
-			end
 		else
 			t16:Cancel("walkspeed")
-			t17:Cancel("walkslidefix")
 		end
 	end, "vars", "walkspeedenabled")
-
-	-- Anti Glide toggle: stand-alone control for the slide fix above
-	local v3911 = Movement.AddSwitch("Anti Glide", function(p483)
-		if p483 then
-			if walkSlideFix then
-				walkSlideFix()
-			end
-		else
-			t17:Cancel("walkslidefix")
-		end
-	end, "vars", "antiglide", {
-		Tooltip = "Stops the character from sliding / drifting\nat high Walk Speed"
-	})
 
 	local v3910 = Movement.AddSwitch("Dynamic Walk Speed", function(u)
 		if v3906 then
@@ -129373,12 +129547,18 @@ do
 			v3907.SetVisible(u)
 			Movement.Refresh()
 		end
+
+		applyWalkSpeed()
 	end, "vars", "walkdynamic")
 
-	v3906 = Movement.AddSlider("Walk Speed", nil, 30, 200, "vars", "walkspeed", {
+	v3906 = Movement.AddSlider("Walk Speed", function()
+		applyWalkSpeed()
+	end, 30, 200, "vars", "walkspeed", {
 		Left = true
 	})
-	v3907 = Movement.AddSlider("Walk Speed Multiplier", nil, 1, 2, "vars", "walkspeed2", {
+	v3907 = Movement.AddSlider("Walk Speed Multiplier", function()
+		applyWalkSpeed()
+	end, 1, 2, "vars", "walkspeed2", {
 		Left = true,
 		Decimal = true
 	})
@@ -129391,11 +129571,9 @@ do
 				t16:Add("Autofarm", v2501)
 			end
 		end
-	end, 1, _G.unlocktween and 400 or 120, "vars", "tweenspeed", {
+	end, 1, 200, "vars", "tweenspeed", {
 		Left = true
 	})
-	Movement.AddLabel("Speeds above 70 and 8 are not recommended")
-	Movement.AddLabel("If your character is sliding or stuck on ledges change it")
 	Movement.Toggle(true, true)
 	v3910.Set(t2.vars.walkdynamic)
 	Movement2.Set(t2.vars.movement)
@@ -129576,273 +129754,26 @@ do
 		Clear = true,
 		Size = 200
 	})
-	Settings.Toggle(true, true)
+	Animation.AddSwitch("Enable Animation", function(u)
+		t2.animation.enabled = u
 
-	-- === Animations: R15 animation packs (Mage etc.) ===
-	-- Applies a full animation pack (idle/walk/run/jump/fall/climb/swim) to your
-	-- own character and stops the game's Animate script from overriding it.
-	-- IDs are Roblox's official animation packs (Creator Hub catalog list), so no
-	-- ownership is needed and they work in any experience.
-	local Anims = config.AddFolder("Animations", true)
-	local animPacks = {
-		Mage = { Idle = 707742142, Walk = 707897309, Run = 707861613, Jump = 707853694, Fall = 707829716, Climb = 707826056, Swim = 707876443, SwimIdle = 707894699 },
-		Ninja = { Idle = 656117400, Walk = 656121766, Run = 656118852, Jump = 656117878, Fall = 656115606, Climb = 656114359, Swim = 656119721, SwimIdle = 656121397 },
-		Zombie = { Idle = 616158929, Walk = 616168032, Run = 616163682, Jump = 616161997, Fall = 616157476, Climb = 616156119, Swim = 616165109, SwimIdle = 616166655 },
-		Robot = { Idle = 616088211, Walk = 616095330, Run = 616091570, Jump = 616090535, Fall = 616087089, Climb = 616086039, Swim = 616092998, SwimIdle = 616094091 },
-		Knight = { Idle = 657595757, Walk = 657552124, Run = 657564596, Jump = 658409194, Fall = 657600338, Climb = 658360781, Swim = 657560551, SwimIdle = 657557095 },
-		Cartoony = { Idle = 742637544, Walk = 742640026, Run = 742638842, Jump = 742637942, Fall = 742637151, Climb = 742636889, Swim = 742639220, SwimIdle = 742639812 },
-		Toy = { Idle = 782841498, Walk = 782843345, Run = 782842708, Jump = 782847020, Fall = 782846423, Climb = 782843869, Swim = 782844582, SwimIdle = 782845186 },
-		Pirate = { Idle = 750781874, Walk = 750785693, Run = 750783738, Jump = 750782230, Fall = 750780242, Climb = 750779899, Swim = 750784579, SwimIdle = 750785176 },
-		Vampire = { Idle = 1083445855, Walk = 1083473930, Run = 1083462077, Jump = 1083455352, Fall = 1083443587, Climb = 1083439238, Swim = 1083464683, SwimIdle = 1083467779 },
-		Superhero = { Idle = 616111295, Walk = 616122287, Run = 616117076, Jump = 616115533, Fall = 616108001, Climb = 616104706, Swim = 616119360, SwimIdle = 616120861 },
-		Stylish = { Idle = 616136790, Walk = 616146177, Run = 616140816, Jump = 616139451, Fall = 616134815, Climb = 616133594, Swim = 616143378, SwimIdle = 616144772 },
-		Levitation = { Idle = 616006778, Walk = 616013216, Run = 616010382, Jump = 616008936, Fall = 616005863, Climb = 616003713, Swim = 616011509, SwimIdle = 616012453 },
-		Rthro = { Idle = 2510197257, Walk = 2510202577, Run = 2510198475, Jump = 2510197830, Fall = 2510195892, Climb = 2510192778, Swim = 2510199791, SwimIdle = 2510201162 },
-		Astronaut = { Idle = 891621366, Walk = 891636393, Run = 891636393, Jump = 891627522, Fall = 891617961, Climb = 891609353, Swim = 891639666, SwimIdle = 891663592 },
-		Elder = { Idle = 845397899, Walk = 845403856, Run = 845386501, Jump = 845398858, Fall = 845396048, Climb = 845392038, Swim = 845401742, SwimIdle = 845403127 },
-		Bubbly = { Idle = 910004836, Walk = 910034870, Run = 910025107, Jump = 910016857, Fall = 910001910, Climb = 909997997, Swim = 910028158, SwimIdle = 910030921 }
-	}
-
-	local animPackNames = {
-		"Mage",
-		"Ninja",
-		"Zombie",
-		"Robot",
-		"Knight",
-		"Cartoony",
-		"Toy",
-		"Pirate",
-		"Vampire",
-		"Superhero",
-		"Stylish",
-		"Levitation",
-		"Rthro",
-		"Astronaut",
-		"Elder",
-		"Bubbly"
-	}
-
-	local animCache = {}
-	local animLast = {}
-
-	local function animGetRig()
-		local char = LocalPlayer.Character
-
-		if not char then
-			return
-		end
-
-		local hum = char:FindFirstChildOfClass("Humanoid")
-
-		if not hum then
-			return
-		end
-
-		local animator = hum:FindFirstChildOfClass("Animator")
-
-		if not animator then
-			animator = Instance.new("Animator")
-			animator.Parent = hum
-		end
-
-		return animator, hum, char
-	end
-
-	local function animGetTrack(animator, assetId)
-		local cached = animCache[assetId]
-
-		if cached then
-			return cached
-		end
-
-		local animation = Instance.new("Animation")
-
-		animation.AnimationId = "rbxassetid://" .. tostring(assetId)
-
-		local ok, track = pcall(function()
-			return animator:LoadAnimation(animation)
-		end)
-
-		animation:Destroy()
-
-		if not ok or not track then
-			return
-		end
-
-		track.Priority = Enum.AnimationPriority.Movement
-		animCache[assetId] = track
-
-		return track
-	end
-
-	local function animStopAll(exceptId)
-		for id, track in pairs(animCache) do
-			if id ~= exceptId and track.IsPlaying then
-				pcall(function()
-					track:Stop(0.12)
-				end)
-			end
-		end
-	end
-
-	local function animPlay(slot, assetId, speed)
-		if not assetId then
-			return
-		end
-
-		local animator = animGetRig()
-
-		if not animator then
-			return
-		end
-
-		local sameTrack = animCache[assetId]
-
-		if animLast[slot] == assetId and sameTrack and sameTrack.IsPlaying then
-			if speed then
-				pcall(function()
-					sameTrack:AdjustSpeed(speed)
-				end)
-			end
-
-			return
-		end
-
-		animLast[slot] = assetId
-
-		local track = animGetTrack(animator, assetId)
-
-		if not track then
-			return
-		end
-
-		animStopAll(assetId)
-
-		if not track.IsPlaying then
-			track:Play(0.12, speed or 1, 1)
-		elseif speed then
-			pcall(function()
-				track:AdjustSpeed(speed)
-			end)
-		end
-	end
-
-	local function animStopSlot(slot)
-		local assetId = animLast[slot]
-
-		if not assetId then
-			return
-		end
-
-		animLast[slot] = nil
-
-		local track = animCache[assetId]
-
-		if track and track.IsPlaying then
-			pcall(function()
-				track:Stop(0.15)
-			end)
-		end
-	end
-
-	local function animSetEnabled(on)
-		if not t2 or not t2.anims then
-			return
-		end
-
-		t2.anims.enabled = on and true or false
-
-		local _, _, char = animGetRig()
-		local animate = char and char:FindFirstChild("Animate")
-
-		if animate then
-			animate.Enabled = not on
-		end
-
-		if not on then
-			animStopAll()
-			animLast = {}
-		end
-	end
-
-	local function animApply()
-		if not t2 or not t2.anims or not t2.anims.enabled then
-			return
-		end
-
-		local ids = animPacks[t2.anims.pack]
-
-		if not ids then
-			return
-		end
-
-		local animator, hum, char = animGetRig()
-
-		if not animator or not hum or hum.Health <= 0 or hum.SeatPart or char:FindFirstChild("Glider") then
-			return
-		end
-
-		-- keep the default Animate script suppressed (it can be re-enabled by morphs)
-		local animate = char:FindFirstChild("Animate")
-
-		if animate and animate.Enabled then
-			animate.Enabled = false
-		end
-
-		local state = hum:GetState()
-		local moving = hum.MoveDirection.Magnitude > 0.05
-
-		if state == Enum.HumanoidStateType.Swimming then
-			animPlay("Swim", moving and ids.Swim or ids.SwimIdle)
-			animStopSlot("Idle")
-			animStopSlot("Walk")
-		elseif state == Enum.HumanoidStateType.Climbing then
-			animPlay("Climb", ids.Climb)
-			animStopSlot("Idle")
-			animStopSlot("Walk")
-		elseif state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Freefall then
-			animPlay("Jump", ids.Fall or ids.Jump)
-			animStopSlot("Idle")
-			animStopSlot("Walk")
-		elseif moving then
-			-- walk/run: Roblox packs have both, pick by current speed
-			local isRun = hum.WalkSpeed >= 21 or ids.Run == ids.Walk
-			local speed = isRun and 1 or math.clamp(hum.WalkSpeed / 16, 0.75, 1.5)
-
-			animPlay("Walk", isRun and ids.Run or ids.Walk, speed)
-			animStopSlot("Idle")
-			animStopSlot("Jump")
+		if u then
+			setAnimationPack(t2.animation.pack)
 		else
-			animPlay("Idle", ids.Idle)
-			animStopSlot("Walk")
-			animStopSlot("Jump")
+			restoreClientAnimations()
 		end
-	end
+	end, "animation", "enabled")
 
-	animSetEnabled(t2.anims.enabled)
-	t17:Add("animpack", RunService.RenderStepped:Connect(animApply))
-
-	Anims.AddSwitch("Use Roblox Animations", function(p484)
-		animSetEnabled(p484)
-
-		if p484 then
-			animApply()
-		end
-	end, "anims", "enabled", {
-		Tooltip = "Replaces your character's animations\nwith the selected Roblox pack"
+	local animationDropdown = Animation.AddDropdown("Animation Pack", animationPackNames, nil, function(u)
+		setAnimationPack(u)
+	end, "animation", "pack", {
+		Width = 200
 	})
 
-	Anims.AddDropdown("Animation Pack", animPackNames, nil, function(u)
-		animLast = {}
+	animationDropdown.Set(t2.animation.pack)
+	Animation.Toggle(true, true)
 
-		if t2.anims.enabled then
-			animApply()
-		end
-	end, "anims", "pack", {
-		Width = 250
-	})
-
-	Anims.AddLabel("Packs are client-side and apply to your character only.\nTurn the switch off to get your own animations back.")
+	Settings.Toggle(true, true)
 end
 
 do
